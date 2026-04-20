@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────
+
+enum TransactionType {
+  DEPOSIT
+  TRANSFER
+  PIX
+  REVERSAL
+}
+
+enum TransactionStatus {
+  COMPLETED
+  REVERSED
+  PENDING
+  FAILED
+}
+
+enum PixKeyType {
+  CPF
+  PHONE
+  EMAIL
+  RANDOM
+}
+
+// ─── Models ──────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  cpf       String   @unique
+  phone     String   @unique
+  password  String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  wallet        Wallet?
+  account       Account?
+  pixKeys       PixKey[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model Account {
+  id            String   @id @default(uuid())
+  bankCode      String   @default("425") @map("bank_code")
+  branch        String   @default("0001")
+  accountNumber String   @unique @map("account_number")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  userId String @unique @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  pixKeys PixKey[]
+
+  @@map("accounts")
+}
+
+model Wallet {
+  id        String   @id @default(uuid())
+  balance   Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  userId String @unique @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  sentTransactions     Transaction[] @relation("SenderWallet")
+  receivedTransactions Transaction[] @relation("ReceiverWallet")
+
+  @@map("wallets")
+}
+
+model Transaction {
+  id        String            @id @default(uuid())
+  type      TransactionType
+  status    TransactionStatus @default(COMPLETED)
+  amount    Decimal           @db.Decimal(18, 2)
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  senderWalletId   String? @map("sender_wallet_id")
+  receiverWalletId String  @map("receiver_wallet_id")
+
+  senderWallet   Wallet? @relation("SenderWallet", fields: [senderWalletId], references: [id])
+  receiverWallet Wallet  @relation("ReceiverWallet", fields: [receiverWalletId], references: [id])
+
+  relatedTransactionId String?      @unique @map("related_transaction_id")
+  relatedTransaction   Transaction? @relation("TransactionReversal", fields: [relatedTransactionId], references: [id])
+  reversalTransaction  Transaction? @relation("TransactionReversal")
+
+  @@map("transactions")
+}
+
+model PixKey {
+  id        String     @id @default(uuid())
+  type      PixKeyType
+  value     String     @unique
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountId String  @map("account_id")
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@map("pix_keys")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
